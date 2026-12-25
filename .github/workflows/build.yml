@@ -1,0 +1,41 @@
+name: Extrair zip e compilar ELF
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+
+      - name: Extrair o zip
+        run: |
+          # Se houver mais de um zip, usa o de versao mais alta (v2, v3...)
+          ZIP=$(ls *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "::error::Nenhum arquivo .zip na raiz do repositorio"
+            exit 1
+          fi
+          echo "Extraindo: $ZIP"
+          unzip -o -q "$ZIP" -d extraido
+          MAKEFILE=$(find extraido -name Makefile -not -path '*/__MACOSX/*' | head -n 1)
+          if [ -z "$MAKEFILE" ]; then
+            echo "::error::Nenhum Makefile dentro do zip"
+            exit 1
+          fi
+          echo "PROJETO=$(dirname "$MAKEFILE")" >> "$GITHUB_ENV"
+
+      - name: Compilar com PS2SDK
+        run: |
+          docker run --rm -v "$PWD/$PROJETO:/src" -w /src ghcr.io/ps2dev/ps2dev:latest \
+            sh -c "apk add --no-cache make gmp mpfr4 mpc1 && make clean && make"
+
+      - name: Enviar o ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: RodrigoTiago-elf
+          path: ${{ env.PROJETO }}/*.elf
+          if-no-files-found: error
